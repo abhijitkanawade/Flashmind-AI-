@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlashMind AI Images</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#060814;color:#f5f7ff;max-width:600px;margin:auto;padding:16px}
+textarea,input,button{box-sizing:border-box;width:100%;margin-top:10px;padding:12px;border-radius:12px;border:1px solid #333a5c;background:#161b30;color:#fff;font:inherit}
+button{background:linear-gradient(135deg,#8a5cff,#24d2f2);border:0}
+img{max-width:100%;margin-top:16px;border-radius:12px}
+a{color:#24d2f2}
+</style>
+</head>
+<body>
+<a href="/">← Chat</a>
+<h2>Generate an image</h2>
+<textarea id="prompt" rows="3" placeholder="Describe your image"></textarea>
+<input id="pass" type="password" placeholder="Image password">
+<button id="go">Generate</button>
+<p id="status"></p>
+<img id="out" alt="" hidden>
+<a id="save" download="flashmind.png" hidden>Download image</a>
+<script>
+const $ = (id) => document.getElementById(id);
+$("go").onclick = async () => {
+  $("go").disabled = true;
+  $("status").textContent = "Generating…";
+  try {
+    const r = await fetch("/api/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: $("prompt").value, pass: $("pass").value }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    $("out").src = $("save").href = d.image;
+    $("out").hidden = $("save").hidden = false;
+    $("status").textContent = "";
+  } catch (e) {
+    $("status").textContent = e.message;
+  }
+  $("go").disabled = false;
+};
+</script>
+</body>
+</html>

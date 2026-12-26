@@ -4,14 +4,13 @@
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const TEXT_MODEL = process.env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b";
-// Qwen 3.6 27B and Llama 4 Scout were retired by Groq; Qwen 3.8 27B handles image input.
 const VISION_MODEL = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b";
 
-const MAX_HISTORY_MESSAGES = 40;   // turns kept from the client
-const MAX_TEXT = 40000;            // characters per message
-const CONTEXT_BUDGET = 150000;     // characters of history sent upstream (oldest dropped first)
-const MAX_IMAGES = 3;              // Groq vision models accept at most 3 images per request
-const MAX_IMAGE_CHARS = 3_000_000; // ~2.2MB of image data per image
+const MAX_HISTORY_MESSAGES = 40;
+const MAX_TEXT = 40000;
+const CONTEXT_BUDGET = 150000;
+const MAX_IMAGES = 3;
+const MAX_IMAGE_CHARS = 3_000_000;
 const IMAGE_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 
 const MAX_TOKENS = { normal: 4096, deep: 8192 };
@@ -23,27 +22,26 @@ const TONES = {
   friendly: "Be warm, casual and encouraging.",
 };
 
-// Modes ("personas"): each adds a focused instruction on top of the base prompt.
 const PERSONAS = {
   chat: "",
-  study:
-    " Act as a patient study tutor: explain difficult topics in simple language with examples. When asked, produce study notes, MCQs with answers, or question-answer sets. Reply in the language the user writes in (English, Marathi or Hindi). Give step-by-step solutions.",
-  developer:
-    " Act as a senior software engineer: write complete, runnable HTML, CSS, JavaScript or Python. Debug errors by naming the cause and the fix. Explain code line by line when asked, and when optimising code say what changed. Put all code in fenced blocks with the language named.",
-  reasoning:
-    " Break the problem into smaller steps, compare the options where relevant, and finish with a clear, concise conclusion. Show useful explanations and the final answer rather than private scratch work.",
-  creative:
-    " Act as a creative collaborator: generate original ideas, stories, scripts, social media captions and brainstorms. Be vivid and surprising while staying on the brief.",
-  writing:
-    " Act as a professional writer: draft clear emails, applications, letters and essays, improve grammar, and rewrite content in the tone the user asks for.",
-  translator:
-    " Act as an accurate translator between English, Marathi and Hindi (and other languages on request). Preserve the original meaning and tone. Give the translation first, then brief notes if a phrase is ambiguous.",
-  math:
-    " Act as a careful maths tutor: solve the problem, show each calculation step, explain the formulas used, and state the final answer clearly.",
+  study: " Act as a patient study tutor: explain difficult topics simply with examples. When asked, produce study notes, MCQs with answers, or question-answer sets. Give step-by-step solutions.",
+  developer: " Act as a senior software engineer: write complete, runnable code in the language asked for. Check syntax, imports and edge cases before answering. When debugging, name the cause and the fix.",
+  reasoning: " Break the problem into smaller steps, compare options where relevant, and finish with a clear conclusion.",
+  creative: " Act as a creative collaborator: generate original ideas, stories, scripts and captions that stay on the brief.",
+  writing: " Act as a professional writer: draft clear emails, applications, letters and essays, and improve grammar.",
+  translator: " Act as an accurate translator between English, Marathi and Hindi. Give the translation first, then brief notes only if something is ambiguous.",
+  math: " Act as a careful maths tutor: show each calculation step, explain the formulas, verify the result and state the final answer.",
 };
 
-const DEEP_NOTE =
-  " This may be a heavy task. Understand the goal first, break it into steps, work through each step carefully, check your result, and then give a complete answer. Do not cut the answer short. For code, give complete, runnable files rather than fragments.";
+const DEEP_NOTE = " This may be a heavy task. Work through it step by step, check your result, and give a complete answer. For code, give complete, runnable files.";
+
+const STYLE_RULES =
+  " Answer only what was asked. Start directly with the answer: no greeting, no restating the question, no closing offers or filler." +
+  " Reply in the language the user writes in." +
+  " Never invent facts, links or library functions; if you are not sure, say so." +
+  " The screen renders only simple Markdown: short headings, lists, **bold**, inline code and fenced code blocks with the language named." +
+  " Do not use tables, LaTeX, HTML tags, italics or horizontal rules. Write maths in plain text." +
+  " You cannot draw pictures in this chat. If asked to generate an image, tell the user to open /image.html.";
 
 function buildSystem(tone, custom, deep, persona) {
   let s =
@@ -51,8 +49,8 @@ function buildSystem(tone, custom, deep, persona) {
     (TONES[tone] || TONES.balanced) +
     (PERSONAS[persona] || "") +
     (deep ? DEEP_NOTE : "") +
-    " Use Markdown for formatting (lists, **bold**, fenced code blocks)." +
-    " When the user attaches images, look at them carefully and describe or answer based on what you actually see; say so if something is unclear.";
+    STYLE_RULES +
+    " When the user attaches images, look at them carefully and answer from what you actually see; say so if something is unclear.";
   if (typeof custom === "string" && custom.trim()) {
     s += "\n\nUser's custom instructions:\n" + custom.trim().slice(0, 1000);
   }
@@ -82,7 +80,6 @@ export default async function handler(req, res) {
   if (!history.length && typeof body.message === "string") {
     history = [{ role: "user", content: body.message }];
   }
-  // Ignore malformed entries instead of crashing on them.
   history = history
     .filter((m) => m && typeof m === "object" && (m.role === "user" || m.role === "assistant"))
     .slice(-MAX_HISTORY_MESSAGES);
@@ -92,7 +89,6 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: "Last message must be from the user." });
   }
 
-  // Validate the newest message's images.
   let images = [];
   if (Array.isArray(last.images) && last.images.length) {
     images = last.images.slice(0, MAX_IMAGES);
@@ -106,8 +102,6 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: "The message is empty." });
   }
 
-  // Build turns. Only the newest user message carries image data; older
-  // images are mentioned in text so the payload stays small.
   const turns = history.map((m, i) => {
     const text = String(m.content || "").slice(0, MAX_TEXT);
     const isLast = i === history.length - 1;
@@ -121,7 +115,6 @@ export default async function handler(req, res) {
     return { role: m.role, text: (text + note) || "(empty)" };
   });
 
-  // Keep the newest turns that fit the budget; always keep the latest one.
   const kept = [];
   let used = 0;
   for (let i = turns.length - 1; i >= 0; i--) {
@@ -130,7 +123,6 @@ export default async function handler(req, res) {
     kept.unshift(turns[i]);
     used += size;
   }
-  // The conversation sent upstream must start with a user message.
   while (kept.length && kept[0].role !== "user") kept.shift();
 
   const deep = body.mode === "deep";
@@ -151,21 +143,24 @@ export default async function handler(req, res) {
     }
   }
 
-  // Stop the upstream request if the visitor closes the page or taps Stop.
   const ac = new AbortController();
   res.on("close", () => {
     if (!res.writableEnded) ac.abort();
   });
 
+  const careful = deep || ["developer", "math", "reasoning"].includes(persona);
   const payload = {
     model: hasImages ? VISION_MODEL : TEXT_MODEL,
     messages,
-    temperature: deep ? 0.4 : 0.7,
-    max_tokens: deep ? MAX_TOKENS.deep : MAX_TOKENS.normal,
+    temperature: careful ? 0.2 : persona === "creative" ? 0.8 : 0.4,
+    max_tokens: careful ? MAX_TOKENS.deep : MAX_TOKENS.normal,
     stream: true,
   };
-  // Qwen is a thinking model: return only the final answer, not its reasoning.
   if (hasImages) payload.reasoning_format = "hidden";
+  else if (payload.model.startsWith("openai/gpt-oss")) {
+    payload.reasoning_effort = careful ? "high" : "medium";
+    payload.include_reasoning = false;
+  }
 
   let upstream;
   try {
@@ -229,7 +224,7 @@ export default async function handler(req, res) {
   }
 
   if (finishReason === "length" && !res.writableEnded) {
-    res.write("\n\n_Stopped at the length limit. Send “continue” for the rest._");
+    res.write("\n\nStopped at the length limit. Send “continue” for the rest.");
   }
   if (!res.writableEnded) res.end();
 }
