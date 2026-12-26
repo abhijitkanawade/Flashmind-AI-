@@ -1,11 +1,10 @@
 // FlashMind AI - /api/chat
-// Groq (OpenAI-compatible) with image understanding, deep mode and streaming.
-// Env: GROQ_API_KEY (required). Optional: GROQ_TEXT_MODEL, GROQ_VISION_MODEL.
+// Streaming chat with image understanding, deep mode, model selection and grounded context.
+// Providers are configured in lib/providers.js (environment variables only).
 
-const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const TEXT_MODEL = process.env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b";
-// Qwen 3.6 27B and Llama 4 Scout were retired by Groq; Qwen 3.8 27B handles image input.
-const VISION_MODEL = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b";
+import { pick, NO_PROVIDER } from "../lib/providers.js";
+import { guard, readBody } from "../lib/http.js";
+import { contextBlock } from "../lib/context.js";
 
 const MAX_HISTORY_MESSAGES = 40;   // turns kept from the client
 const MAX_TEXT = 40000;            // characters per message
@@ -59,25 +58,13 @@ function buildSystem(tone, custom, deep, persona) {
   return s;
 }
 
-function readBody(req) {
-  if (req.body && typeof req.body === "object") return req.body;
-  try {
-    return JSON.parse(req.body || "{}");
-  } catch {
-    return {};
-  }
-}
-
 export default async function handler(req, res) {
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
-  }
-  const apiKey = (process.env.GROQ_API_KEY || "").trim();
-  if (!apiKey) {
-    return res.status(500).json({ error: "Server is missing GROQ_API_KEY." });
-  }
-
+  if (!guard(req, res)) return;
   const body = readBody(req);
+  const chosen = pick(body.provider, body.model);
+  if (!chosen) return res.status(503).json({ error: NO_PROVIDER });
+  const { provider } = chosen;
+
   let history = Array.isArray(body.messages) ? body.messages : [];
   if (!history.length && typeof body.message === "string") {
     history = [{ role: "user", content: body.message }];
@@ -136,7 +123,11 @@ export default async function handler(req, res) {
   const deep = body.mode === "deep";
   const hasImages = images.length > 0;
   const persona = Object.prototype.hasOwnProperty.call(PERSONAS, body.persona) ? body.persona : "chat";
-  const messages = [{ role: "system", content: buildSystem(body.tone, body.custom, deep, persona) }];
+  if (hasImages && !provider.vision) {
+    return res.status(400).json({ error: `${provider.name} has no image model configured.` });
+  }
+  const system = buildSystem(body.tone, body.custom, deep, persona) + contextBlock(body.context);
+  const messages = [{ role: "system", content: system }];
   for (const t of kept) {
     if (t.images) {
       messages.push({
@@ -157,27 +148,35 @@ export default async function handler(req, res) {
     if (!res.writableEnded) ac.abort();
   });
 
+  const model = hasImages ? provider.vision : chosen.model;
   const payload = {
-    model: hasImages ? VISION_MODEL : TEXT_MODEL,
+    model,
     messages,
     temperature: deep ? 0.4 : 0.7,
     max_tokens: deep ? MAX_TOKENS.deep : MAX_TOKENS.normal,
     stream: true,
   };
   // Qwen is a thinking model: return only the final answer, not its reasoning.
-  if (hasImages) payload.reasoning_format = "hidden";
+  if (provider.id === "groq" && /qwen/i.test(model)) payload.reasoning_format = "hidden";
+
+  const send = () =>
+    fetch(`${provider.base}/chat/completions`, {
+      method: "POST",
+      signal: ac.signal,
+      headers: { Authorization: `Bearer ${provider.key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
 
   let upstream;
   try {
-    upstream = await fetch(GROQ_URL, {
-      method: "POST",
-      signal: ac.signal,
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
+    upstream = await send();
+    // Free tiers cap tokens per minute. If the request is too large, retry once
+    // with only the newest message and a shorter answer.
+    if (upstream.status === 413) {
+      payload.messages = [messages[0], messages[messages.length - 1]];
+      payload.max_tokens = 2048;
+      upstream = await send();
+    }
   } catch (e) {
     if (ac.signal.aborted) return;
     return res.status(502).json({ error: "Could not reach the AI service." });
@@ -187,11 +186,16 @@ export default async function handler(req, res) {
     let detail = "";
     try {
       const j = await upstream.json();
-      detail = j?.error?.message || "";
+      detail = j?.error?.message || j?.[0]?.error?.message || "";
     } catch {}
-    return res
-      .status(upstream.status === 429 ? 429 : 502)
-      .json({ error: detail || `AI service error (${upstream.status}).` });
+    detail = detail.split(provider.key).join("[key]").slice(0, 300);
+    const status = upstream.status === 429 || upstream.status === 413 ? upstream.status : 502;
+    return res.status(status).json({
+      error:
+        upstream.status === 429
+          ? "The free usage limit was reached. Wait a little and try again. " + detail
+          : detail || `AI service error (${upstream.status}).`,
+    });
   }
 
   res.statusCode = 200;
