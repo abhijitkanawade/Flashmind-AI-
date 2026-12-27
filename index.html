@@ -9,6 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%238a5cff'/><text x='16' y='22' font-size='18' text-anchor='middle' fill='white'>✦</text></svg>">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/office.css">
 <script src="js/theme.js"></script>
 </head>
 <body>
@@ -66,12 +67,17 @@
   </section>
   <div id="chat" aria-live="polite"></div>
   <div class="composer">
-    <div class="modes" id="modes" role="radiogroup" aria-label="AI mode"></div>
-    <div class="modes">
-      <button class="mode-chip" id="useDocs" aria-pressed="false">📄 Use my documents</button>
-      <button class="mode-chip" id="useMemory" aria-pressed="false">🧠 Use memory</button>
-      <button class="mode-chip" id="voiceMode" aria-pressed="false">🎧 Voice chat</button>
-    </div>
+    <details class="mode-menu" id="modeMenu">
+      <summary>☰ Modes</summary>
+      <div class="menu-body">
+        <div class="modes" id="modes" role="radiogroup" aria-label="AI mode"></div>
+        <div class="modes">
+          <button class="mode-chip" id="useDocs" aria-pressed="false">📄 Use my documents</button>
+          <button class="mode-chip" id="useMemory" aria-pressed="false">🧠 Use memory</button>
+          <button class="mode-chip" id="voiceMode" aria-pressed="false">🎧 Voice chat</button>
+        </div>
+      </div>
+    </details>
     <div class="previews" id="previews"></div>
     <div class="inputbox" id="inputbox">
       <button id="attach" aria-label="Attach images">📎</button>
@@ -193,5 +199,6 @@
 <div class="lightbox" id="lightbox"><img id="lightboxImg" alt="Attached image"></div>
 <div id="printArea"></div>
 <script type="module" src="js/app.js"></script>
+<script type="module" src="js/menu.js"></script>
 </body>
 </html>

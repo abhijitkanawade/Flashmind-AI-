@@ -1,0 +1,31 @@
+/* Clean office-style theme. Loaded last so it overrides base.css and app.css. */
+:root { --glass-bg:#1c222c; --glass-border:#323b49; --text-main:#eef1f6; --text-muted:#a3adbd; --field:#252d39; --nav:#181d26; --accent-1:#2563c9; --accent-2:#4c8dea; --accent-text:#8ab8ff; }
+:root[data-theme="light"] { --glass-bg:#ffffff; --glass-border:#d8dde6; --text-main:#1b2230; --text-muted:#566073; --field:#f1f3f7; --nav:#ffffff; --accent-text:#1a55b0; }
+body { background:#12161d; font-family:"Segoe UI",system-ui,-apple-system,sans-serif; }
+[data-theme="light"] body { background:#f4f6f9; }
+html { scroll-behavior:smooth; }
+.scene { display:none; }
+:is(header,.panel,.bot,.suggestion,.inputbox,.card,.nav), [data-theme="light"] :is(header,.panel,.bot,.suggestion,.inputbox) { background:var(--glass-bg); border:1px solid var(--glass-border); box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; }
+header,.panel,.bot,.suggestion,.inputbox,.card,.nav { border-radius:10px; }
+.user { background:var(--accent-1); box-shadow:none; border-radius:10px; }
+.logo,#send,button.primary { background:var(--accent-1); border-radius:8px; }
+.brain { display:none; }
+.welcome h1, [data-theme="light"] .welcome h1 { background:none; color:var(--text-main); font-size:26px; font-weight:600; letter-spacing:0; }
+.welcome { margin:32px 0 20px; }
+.icon-btn,.clear,#attach,#mic,.mode-chip,.actions button { border-radius:8px; }
+.nav button[aria-current="page"] { background:var(--field); color:var(--accent-text); }
+.bot-label, [data-theme="light"] .bot-label { color:var(--accent-text); }
+.bot-label::before { background:var(--accent-2); box-shadow:none; }
+.composer, [data-theme="light"] .composer { background:#12161d; }
+[data-theme="light"] .composer { background:#f4f6f9; }
+
+/* one menu for every chat mode */
+.mode-menu { position:relative; align-self:flex-start; margin-bottom:8px; }
+.mode-menu summary { list-style:none; cursor:pointer; min-height:40px; display:flex; align-items:center; gap:8px; padding:0 14px; border-radius:8px; border:1px solid var(--glass-border); background:var(--glass-bg); font-size:13px; }
+.mode-menu summary::-webkit-details-marker { display:none; }
+.mode-menu summary::after { content:"▴"; color:var(--text-muted); }
+.menu-body { position:absolute; bottom:calc(100% + 6px); left:0; z-index:25; width:min(270px,86vw); max-height:55vh; overflow:auto; padding:8px; border-radius:10px; border:1px solid var(--glass-border); background:var(--glass-bg); box-shadow:0 12px 32px rgba(0,0,0,.3); }
+.menu-body .modes { flex-direction:column; gap:4px; overflow:visible; padding:0; }
+.menu-body .modes + .modes { border-top:1px solid var(--glass-border); margin-top:8px; padding-top:8px; }
+.menu-body .mode-chip { text-align:left; min-height:40px; }
+.menu-body .mode-chip:is(.active,[aria-pressed="true"],[aria-checked="true"]) { color:var(--text-main); border-color:var(--accent-2); background:var(--field); }
