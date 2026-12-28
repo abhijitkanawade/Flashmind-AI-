@@ -6,7 +6,7 @@ export const prefs = () => ({ provider: "", model: "", accessCode: "", ...readJS
 
 export async function loadStatus() {
   try {
-    const r = await fetch("/api/status");
+    const r = await fetch("/api/status", { signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error();
     status = { ...(await r.json()), offline: false };
   } catch { status = { ...status, offline: true }; }
@@ -17,7 +17,18 @@ async function post(path, body, signal) {
   const headers = { "Content-Type": "application/json" };
   const code = prefs().accessCode;
   if (code) headers["x-access-code"] = encodeURIComponent(code) === code ? code : "";
-  const r = await fetch(path, { method: "POST", headers, body: JSON.stringify(body), signal });
+  // Give up if the server has not started replying in 60 seconds. Streaming is not cut off.
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), 60000);
+  let r;
+  try {
+    r = await fetch(path, { method: "POST", headers, body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, late.signal]) : late.signal });
+  } catch (error) {
+    if (late.signal.aborted) throw new Error("The server took too long. Please try again.");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   if (!r.ok) {
     const data = await r.json().catch(() => ({}));
     throw new Error(data.error || "Server error: " + r.status);
